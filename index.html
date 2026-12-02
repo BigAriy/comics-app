@@ -11,66 +11,103 @@
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
-    <div class="header-wrapper">
-        <img id="app-logo" src="" alt="logo">
-        <div id="app-header"></div>
+    <!-- Навигационная панель вкладок -->
+    <div class="tabs-nav">
+        <button class="tab-btn active" onclick="switchTab('sources')" id="tab-btn-sources">📚 Источники</button>
+        <button class="tab-btn" onclick="switchTab('history')" id="tab-btn-history">📖 История</button>
+        <button class="tab-btn" onclick="switchTab('profile')" id="tab-btn-profile">👤 Кабинет</button>
     </div>
-    <div id="app-subheader"></div>
-    <div id="fixed-notice"></div>
-    
-    <div id="goods-list">
-        <div class="loader-container">
-            <div class="spinner"></div>
+
+    <!-- Индикатор первичной загрузки -->
+    <div id="global-loader" class="loader-container">
+        <div class="spinner"></div>
+    </div>
+
+    <!-- ВКЛАДКА 1: МОИ ИСТОЧНИКИ -->
+    <div id="pane-sources" class="tab-pane active" style="display: none;">
+        <div class="search-box">
+            <input type="text" id="sources-search" placeholder="Поиск по названию или @username..." oninput="onSearchChange(this.value)">
+        </div>
+
+        <div class="filter-sort-row">
+            <div class="filter-chips">
+                <button class="chip active" onclick="setFilter('all', this)">Все</button>
+                <button class="chip" onclick="setFilter('active', this)">🟢 Вкл</button>
+                <button class="chip" onclick="setFilter('paused', this)">⏸️ Пауза</button>
+            </div>
+            <select class="sort-select" id="sources-sort" onchange="onSortChange(this.value)">
+                <option value="newest">Сначала новые</option>
+                <option value="oldest">Сначала старые</option>
+                <option value="name_asc">Имя (А-Я)</option>
+                <option value="forwards">По активности</option>
+            </select>
+        </div>
+
+        <div id="sources-list" class="sources-list"></div>
+
+        <div id="sources-pagination" class="pagination-bar" style="display: none;">
+            <button class="pagination-btn" id="btn-page-prev" onclick="changePage(-1)">⬅️</button>
+            <span class="pagination-info" id="pagination-info">1 / 1</span>
+            <button class="pagination-btn" id="btn-page-next" onclick="changePage(1)">➡️</button>
         </div>
     </div>
-    
-    <div id="app-footer"></div>
 
-    <div id="help-container">
-        <button class="help-icon-btn" onclick="toggleHelp()">
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
-                <line x1="12" y1="17" x2="12.01" y2="17"></line>
-            </svg>
-        </button>
-        <div id="help-text"></div>
-    </div>
-    
-    <div id="theme-container" style="text-align: center; margin-top: 10px; margin-bottom: 20px;">
-        <button id="theme-toggle-btn" class="help-icon-btn">
-            <span id="theme-icon-sun" style="font-size: 28px; line-height: 1;">🌞</span>
-            <span id="theme-icon-moon" style="font-size: 28px; line-height: 1; display: none;">🌛</span>
-        </button>
+    <!-- ВКЛАДКА 2: ИСТОРИЯ ПЕРЕВОДОВ -->
+    <div id="pane-history" class="tab-pane">
+        <div class="empty-placeholder">
+            <div class="empty-icon">📖</div>
+            <div class="empty-title">История переводов</div>
+            <div class="empty-desc">Здесь будут отображаться переведенные страницы и главы ваших комиксов.</div>
+        </div>
     </div>
 
-    <div id="send-btn" class="main-button" onclick="sendOrder()">ПОДТВЕРДИТЬ</div>
+    <!-- ВКЛАДКА 3: ЛИЧНЫЙ КАБИНЕТ -->
+    <div id="pane-profile" class="tab-pane">
+        <div class="profile-card">
+            <div class="profile-avatar-wrap" id="profile-avatar">
+                <span id="profile-avatar-text">👤</span>
+            </div>
+            <div class="profile-name" id="profile-name">—</div>
+            <div class="profile-username" id="profile-username">@username</div>
+            <div class="badge badge-active" id="profile-id-badge">ID: —</div>
+        </div>
+
+        <div class="balance-card">
+            <div>
+                <div class="balance-label">Текущий баланс</div>
+                <div style="font-size: 11px; opacity: 0.7;">Пополнение через бота (/buy)</div>
+            </div>
+            <div class="balance-value" id="profile-balance">$0.00</div>
+        </div>
+
+        <div class="info-grid">
+            <div class="info-item">
+                <div class="info-item-label">Язык перевода</div>
+                <div class="info-item-val" id="profile-lang">—</div>
+            </div>
+            <div class="info-item">
+                <div class="info-item-label">Каналов в списке</div>
+                <div class="info-item-val" id="profile-sources-count">0</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Всплывающее сообщение Toast -->
+    <div id="toast" class="toast-msg"></div>
 
     <script>
-        let tg = window.Telegram.WebApp;
+        const tg = window.Telegram.WebApp;
         tg.expand();
 
-        let serverData = null;
-        const urlParams = new URLSearchParams(window.location.search);
-        let currentAction = urlParams.get('mode') || 'new';
-        let currentType = urlParams.get('type') || 'catalog'; 
-        let order = {};
-        
-        let manualThemeOverride = null;
+        let appData = { user: null, sources: [] };
+        let activeTab = 'sources';
+        let currentFilter = 'all';
+        let currentSort = 'newest';
+        let searchQuery = '';
+        let currentPage = 1;
+        const pageSize = 5;
 
-        function toggleThemeManual() {
-            try {
-                const systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-                const tgDark = tg.colorScheme === 'dark';
-                const autoDark = tgDark || systemDark;
-                const currentDark = manualThemeOverride !== null ? manualThemeOverride : autoDark;
-                manualThemeOverride = !currentDark;
-                applyTheme();
-            } catch (err) {
-                console.error("Theme Error: " + err.message);
-            }
-        }
-        window.toggleThemeManual = toggleThemeManual;
+        let manualThemeOverride = null;
 
         function applyTheme() {
             try {
@@ -82,50 +119,24 @@
                 const sunIcon = document.getElementById('theme-icon-sun');
                 const moonIcon = document.getElementById('theme-icon-moon');
                 if (sunIcon && moonIcon) {
-                    if (isDark) {
-                        sunIcon.style.display = 'none';
-                        moonIcon.style.display = 'inline-block';
-                    } else {
-                        sunIcon.style.display = 'inline-block';
-                        moonIcon.style.display = 'none';
-                    }
+                    sunIcon.style.display = isDark ? 'none' : 'inline-block';
+                    moonIcon.style.display = isDark ? 'inline-block' : 'none';
                 }
 
-                if (!serverData) return;
+                const darkBg = '#121213';
+                const lightBg = '#ffffff';
+                const darkText = '#ffffff';
+                const lightText = '#1c1c1d';
 
-                const darkBgFallback = '#1c1c1d';
-                const bgColor = isDark 
-                    ? (serverData.bg_color_dark && serverData.bg_color_dark.trim() !== "" ? serverData.bg_color_dark : darkBgFallback)
-                    : serverData.bg_color;
+                const bg = isDark ? darkBg : lightBg;
+                const text = isDark ? darkText : lightText;
 
-                const textColor = isDark 
-                    ? (serverData.text_color_dark && serverData.text_color_dark.trim() !== "" ? serverData.text_color_dark : '#ffffff')
-                    : (serverData.text_color && serverData.text_color.trim() !== "" ? serverData.text_color : '#333333');
-
-                const iconColor = isDark
-                    ? (serverData.icon_color_dark && serverData.icon_color_dark.trim() !== "" ? serverData.icon_color_dark : textColor)
-                    : (serverData.icon_color && serverData.icon_color.trim() !== "" ? serverData.icon_color : textColor);
-
-                if (bgColor) {
-                    document.documentElement.style.setProperty('--app-bg-color', bgColor);
-                    document.body.style.setProperty('--app-bg-color', bgColor);
-                    document.body.style.backgroundColor = bgColor;
-                }
-                if (textColor) {
-                    document.documentElement.style.setProperty('--main-text-color', textColor);
-                    document.documentElement.style.setProperty('--tg-theme-text-color', textColor);
-                    document.documentElement.style.setProperty('--header-color', textColor);
-                    document.body.style.setProperty('--main-text-color', textColor);
-                    document.body.style.setProperty('--tg-theme-text-color', textColor);
-                    document.body.style.setProperty('--header-color', textColor);
-                    document.body.style.color = textColor;
-                }
-                if (iconColor) {
-                    document.documentElement.style.setProperty('--icon-color', iconColor);
-                    document.body.style.setProperty('--icon-color', iconColor);
-                }
+                document.documentElement.style.setProperty('--app-bg-color', bg);
+                document.documentElement.style.setProperty('--main-text-color', text);
+                document.body.style.backgroundColor = bg;
+                document.body.style.color = text;
             } catch (e) {
-                console.error("applyTheme error:", e);
+                console.error("Theme error:", e);
             }
         }
 
@@ -134,146 +145,262 @@
             window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
         }
 
-        document.addEventListener('DOMContentLoaded', () => {
-            const themeBtn = document.getElementById('theme-toggle-btn');
-            if (themeBtn) {
-                themeBtn.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    toggleThemeManual();
-                });
-            }
-        });
-        
-        async function loadGoods() {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 15000);
+        function showToast(text) {
+            const toast = document.getElementById('toast');
+            toast.innerText = text;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2200);
+        }
+
+        function switchTab(tabName) {
+            activeTab = tabName;
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+
+            const activeBtn = document.getElementById(`tab-btn-${tabName}`);
+            const activePane = document.getElementById(`pane-${tabName}`);
+            if (activeBtn) activeBtn.classList.add('active');
+            if (activePane) activePane.classList.add('active');
+        }
+
+        async function loadAppData() {
+            const loader = document.getElementById('global-loader');
+            loader.style.display = 'flex';
 
             try {
-                let userId = urlParams.get('tg_id') || (tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : '');
-                const apiUrl = `/api/webapp/data?tg_id=${userId}&mode=${currentAction}&type=${currentType}&v=${Date.now()}`;
-                
-                const response = await fetch(apiUrl, { signal: controller.signal });
-                clearTimeout(timeoutId);
-                serverData = await response.json();
-                
-                applyTheme();
-                
-                if (serverData.confirm_btn_color) {
-                    document.getElementById('send-btn').style.backgroundColor = serverData.confirm_btn_color;
-                }
+                const urlParams = new URLSearchParams(window.location.search);
+                const userId = urlParams.get('tg_id') || (tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : '');
+                const resp = await fetch(`/api/webapp/data?tg_id=${userId}&v=${Date.now()}`);
+                if (!resp.ok) throw new Error("HTTP " + resp.status);
 
-                if (serverData.texts && serverData.texts.header) {
-                    document.getElementById('app-header').innerText = serverData.texts.header;
-                }
-                if (serverData.texts && serverData.texts.subheader) {
-                    document.getElementById('app-subheader').innerText = serverData.texts.subheader;
-                }
-                if (serverData.texts && serverData.texts.confirm_btn) {
-                    document.getElementById('send-btn').innerText = serverData.texts.confirm_btn;
-                }
-                if (serverData.texts && serverData.texts.footer) {
-                    document.getElementById('app-footer').innerText = serverData.texts.footer;
-                }
-
-                if (serverData.texts && serverData.texts.help) {
-                    const helpEl = document.getElementById('help-text');
-                    document.getElementById('help-container').style.display = 'block';
-                    helpEl.innerHTML = serverData.texts.help;
-                }
-
-                renderGoods(serverData.goods || [], serverData.saved_selection || {});
-
-            } catch (e) {
-                console.error(e);
-                document.getElementById('goods-list').innerHTML = `
-                    <div class="error-container">
-                        <p>Не удалось загрузить данные приложения.</p>
-                        <button class="retry-btn" onclick="location.reload()">ПОВТОРИТЬ</button>
+                appData = await resp.json();
+                renderProfile();
+                renderSources();
+                loader.style.display = 'none';
+                document.getElementById('pane-sources').style.display = 'block';
+            } catch (err) {
+                console.error("Failed to load WebApp data:", err);
+                loader.innerHTML = `
+                    <div class="empty-placeholder">
+                        <div class="empty-icon">⚠️</div>
+                        <div class="empty-title">Ошибка загрузки</div>
+                        <div class="empty-desc">Не удалось получить данные с сервера.</div>
+                        <button class="pagination-btn" style="margin-top:14px;" onclick="loadAppData()">Повторить</button>
                     </div>
                 `;
             }
         }
 
-        function renderGoods(items, saved) {
-            const container = document.getElementById('goods-list');
-            container.innerHTML = '';
-            
-            items.forEach(item => {
-                let initialQty = saved[item.Title] || 0;
-                if (initialQty > 0) order[item.ID] = initialQty;
+        function renderProfile() {
+            const u = appData.user;
+            if (!u) return;
 
-                const div = document.createElement('div');
-                div.className = 'item';
-                div.innerHTML = `
-                    <span>${item.Title}${item.Unit ? ` (${item.Unit})` : ''}</span>
-                    <div class="controls">
-                        <button style="background-color: ${serverData.btn_color || ''}" onclick="change(${item.ID}, -1)">-</button>
-                        <input type="number" id="qty-${item.ID}" value="${initialQty}" oninput="updateManual(${item.ID}, this.value)">
-                        <button style="background-color: ${serverData.btn_color || ''}" onclick="change(${item.ID}, 1)">+</button>
+            document.getElementById('profile-name').innerText = u.full_name || 'Пользователь';
+            document.getElementById('profile-username').innerText = u.username ? `@${u.username}` : '—';
+            document.getElementById('profile-id-badge').innerText = `ID: ${u.tg_id}`;
+            document.getElementById('profile-balance').innerText = `$${Number(u.balance || 0).toFixed(2)}`;
+            document.getElementById('profile-lang').innerText = `${u.lang_flag || '🌐'} ${u.lang_name || u.lang_code}`;
+            document.getElementById('profile-sources-count').innerText = (appData.sources || []).length;
+
+            const avatarWrap = document.getElementById('profile-avatar');
+            if (u.avatar_url) {
+                avatarWrap.innerHTML = `<img src="${u.avatar_url}" alt="avatar">`;
+            } else {
+                const initial = (u.full_name || 'U').charAt(0).toUpperCase();
+                avatarWrap.innerHTML = `<span>${initial}</span>`;
+            }
+        }
+
+        function getFilteredAndSortedSources() {
+            let list = [...(appData.sources || [])];
+
+            // 1. Поиск по подстроке
+            if (searchQuery.trim()) {
+                const q = searchQuery.toLowerCase().trim();
+                list = list.filter(s => {
+                    const title = (s.title || '').toLowerCase();
+                    const uname = (s.username || '').toLowerCase();
+                    const cid = String(s.chat_id);
+                    return title.includes(q) || uname.includes(q) || cid.includes(q);
+                });
+            }
+
+            // 2. Фильтр статуса
+            if (currentFilter === 'active') {
+                list = list.filter(s => !s.is_paused);
+            } else if (currentFilter === 'paused') {
+                list = list.filter(s => s.is_paused);
+            }
+
+            // 3. Сортировка
+            if (currentSort === 'newest') {
+                list.sort((a, b) => (b.last_at || '').localeCompare(a.last_at || ''));
+            } else if (currentSort === 'oldest') {
+                list.sort((a, b) => (a.last_at || '').localeCompare(b.last_at || ''));
+            } else if (currentSort === 'name_asc') {
+                list.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+            } else if (currentSort === 'forwards') {
+                list.sort((a, b) => (b.forwards || 0) - (a.forwards || 0));
+            }
+
+            return list;
+        }
+
+        function renderSources() {
+            const container = document.getElementById('sources-list');
+            const items = getFilteredAndSortedSources();
+            const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+
+            if (currentPage > totalPages) currentPage = totalPages;
+            if (currentPage < 1) currentPage = 1;
+
+            if (items.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-placeholder">
+                        <div class="empty-icon">📭</div>
+                        <div class="empty-title">Источники не найдены</div>
+                        <div class="empty-desc">Перешлите комикс из канала в бота или добавьте через кнопку «+» в чате.</div>
                     </div>
                 `;
-                container.appendChild(div);
-            });
-
-            const hasItems = Object.keys(order).length > 0;
-            document.getElementById('send-btn').style.display = (hasItems || currentAction === 'update') ? 'block' : 'none';
-        }
-
-        function change(id, delta) {
-            let input = document.getElementById(`qty-${id}`);
-            let val = (parseInt(input.value) || 0) + delta;
-            if (val < 0) val = 0;
-            if (val > 999) val = 999; 
-            input.value = val;
-            updateManual(id, val);
-        }
-
-        function updateManual(id, value) {
-            let input = document.getElementById(`qty-${id}`);
-            let cleanValue = value.toString().replace(/[^0-9]/g, '');
-            let val = parseInt(cleanValue) || 0;
-            if (val > 999) val = 999;
-            input.value = val;
-
-            if (val > 0) order[id] = val;
-            else delete order[id];
-
-            const hasItems = Object.keys(order).length > 0;
-            document.getElementById('send-btn').style.display = (hasItems || currentAction === 'update') ? 'block' : 'none';
-        }
-
-        function toggleHelp() {
-            const helpBlock = document.getElementById('help-text');
-            helpBlock.classList.toggle('open');
-        }
-
-        async function sendOrder() {
-            const btn = document.getElementById('send-btn');
-            if (!navigator.onLine) {
-                if (tg.showAlert) tg.showAlert("Нет подключения к интернету.");
-                else alert("Нет подключения к интернету.");
+                document.getElementById('sources-pagination').style.display = 'none';
                 return;
             }
 
-            btn.innerText = "...";
+            const start = (currentPage - 1) * pageSize;
+            const pageItems = items.slice(start, start + pageSize);
+
+            container.innerHTML = pageItems.map(s => {
+                const icon = s.source_type === 'channel' ? '📢' : (s.source_type === 'user' ? '👤' : (s.source_type === 'hidden_user' ? '🕵️' : '👥'));
+                const isPaused = Boolean(s.is_paused);
+                const badgeHtml = isPaused
+                    ? `<span class="badge badge-paused">⏸️ Пауза</span>`
+                    : `<span class="badge badge-active">🟢 Активен</span>`;
+
+                const unameHtml = s.username
+                    ? `<a href="https://t.me/${s.username}" target="_blank">@${s.username}</a>`
+                    : `<span>ID: ${s.chat_id}</span>`;
+
+                const toggleIcon = isPaused ? '▶️' : '⏸️';
+                const toggleTitle = isPaused ? 'Возобновить' : 'Приостановить';
+
+                return `
+                    <div class="source-card" id="card-${s.chat_id}">
+                        <div class="source-info">
+                            <div class="source-title-row">
+                                <span class="source-icon">${icon}</span>
+                                <span class="source-title" title="${escapeHtml(s.title || '')}">${escapeHtml(s.title || 'Канал')}</span>
+                            </div>
+                            <div class="source-meta">
+                                ${badgeHtml}
+                                ${unameHtml}
+                                <span>• ${s.forwards || 0} стр.</span>
+                            </div>
+                        </div>
+                        <div class="source-actions">
+                            <button class="action-btn btn-toggle-pause" title="${toggleTitle}" onclick="togglePause(${s.chat_id})">
+                                ${toggleIcon}
+                            </button>
+                            <button class="action-btn btn-delete" title="Удалить" onclick="deleteSource(${s.chat_id})">
+                                🗑️
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Пагинация
+            const pag = document.getElementById('sources-pagination');
+            pag.style.display = totalPages > 1 ? 'flex' : 'none';
+            document.getElementById('pagination-info').innerText = `${currentPage} / ${totalPages}`;
+            document.getElementById('btn-page-prev').disabled = (currentPage <= 1);
+            document.getElementById('btn-page-next').disabled = (currentPage >= totalPages);
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function onSearchChange(val) {
+            searchQuery = val;
+            currentPage = 1;
+            renderSources();
+        }
+
+        function setFilter(filterType, btnEl) {
+            currentFilter = filterType;
+            currentPage = 1;
+            document.querySelectorAll('.filter-chips .chip').forEach(c => c.classList.remove('active'));
+            if (btnEl) btnEl.classList.add('active');
+            renderSources();
+        }
+
+        function onSortChange(sortType) {
+            currentSort = sortType;
+            currentPage = 1;
+            renderSources();
+        }
+
+        function changePage(delta) {
+            currentPage += delta;
+            renderSources();
+        }
+
+        async function togglePause(chatId) {
+            const user = appData.user;
+            if (!user) return;
+
             try {
-                tg.sendData(JSON.stringify({
-                    items: order,
-                    action: currentAction,
-                    type: currentType
-                }));
-                tg.close();
-            } catch (e) {
-                if (tg.showAlert) {
-                    tg.showAlert("Ошибка отправки: " + e.message);
+                const resp = await fetch('/api/webapp/source/toggle', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_id: user.tg_id, chat_id: chatId })
+                });
+                const res = await resp.json();
+                if (res.status === 'ok') {
+                    const item = appData.sources.find(s => s.chat_id === chatId);
+                    if (item) item.is_paused = res.is_paused;
+                    renderSources();
+                    showToast(res.is_paused ? '⏸️ Поставлено на паузу' : '▶️ Возобновлено');
                 } else {
-                    alert("Ошибка отправки: " + e.message);
+                    showToast('❌ Ошибка обновления');
                 }
-                btn.innerText = serverData && serverData.texts ? serverData.texts.confirm_btn : "ПОДТВЕРДИТЬ";
+            } catch (err) {
+                console.error("Toggle error:", err);
+                showToast('❌ Ошибка сети');
             }
         }
 
-        loadGoods();
+        async function deleteSource(chatId) {
+            const user = appData.user;
+            if (!user) return;
+
+            try {
+                const resp = await fetch('/api/webapp/source/delete', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_id: user.tg_id, chat_id: chatId })
+                });
+                const res = await resp.json();
+                if (res.status === 'ok') {
+                    appData.sources = appData.sources.filter(s => s.chat_id !== chatId);
+                    document.getElementById('profile-sources-count').innerText = appData.sources.length;
+                    renderSources();
+                    showToast('🗑️ Источник удален');
+                } else {
+                    showToast('❌ Не удалось удалить');
+                }
+            } catch (err) {
+                console.error("Delete error:", err);
+                showToast('❌ Ошибка сети');
+            }
+        }
+
+        applyTheme();
+        loadAppData();
     </script>
 </body>
 </html>
