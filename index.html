@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <title>WebApp</title>
+    <link rel="stylesheet" href="/webapp/static/style.css?v=1.0">
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+    <div class="header-wrapper">
+        <img id="app-logo" src="" alt="logo">
+        <div id="app-header"></div>
+    </div>
+    <div id="app-subheader"></div>
+    <div id="fixed-notice"></div>
+    
+    <div id="goods-list">
+        <div class="loader-container">
+            <div class="spinner"></div>
+        </div>
+    </div>
+    
+    <div id="app-footer"></div>
+
+    <div id="help-container">
+        <button class="help-icon-btn" onclick="toggleHelp()">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+        </button>
+        <div id="help-text"></div>
+    </div>
+    
+    <div id="theme-container" style="text-align: center; margin-top: 10px; margin-bottom: 20px;">
+        <button id="theme-toggle-btn" class="help-icon-btn">
+            <span id="theme-icon-sun" style="font-size: 28px; line-height: 1;">🌞</span>
+            <span id="theme-icon-moon" style="font-size: 28px; line-height: 1; display: none;">🌛</span>
+        </button>
+    </div>
+
+    <div id="send-btn" class="main-button" onclick="sendOrder()">ПОДТВЕРДИТЬ</div>
+
+    <script>
+        let tg = window.Telegram.WebApp;
+        tg.expand();
+
+        let serverData = null;
+        const urlParams = new URLSearchParams(window.location.search);
+        let currentAction = urlParams.get('mode') || 'new';
+        let currentType = urlParams.get('type') || 'catalog'; 
+        let order = {};
+        
+        let manualThemeOverride = null;
+
+        function toggleThemeManual() {
+            try {
+                const systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const tgDark = tg.colorScheme === 'dark';
+                const autoDark = tgDark || systemDark;
+                const currentDark = manualThemeOverride !== null ? manualThemeOverride : autoDark;
+                manualThemeOverride = !currentDark;
+                applyTheme();
+            } catch (err) {
+                console.error("Theme Error: " + err.message);
+            }
+        }
+        window.toggleThemeManual = toggleThemeManual;
+
+        function applyTheme() {
+            try {
+                const systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const tgDark = tg.colorScheme === 'dark';
+                const autoDark = tgDark || systemDark;
+                const isDark = manualThemeOverride !== null ? manualThemeOverride : autoDark;
+
+                const sunIcon = document.getElementById('theme-icon-sun');
+                const moonIcon = document.getElementById('theme-icon-moon');
+                if (sunIcon && moonIcon) {
+                    if (isDark) {
+                        sunIcon.style.display = 'none';
+                        moonIcon.style.display = 'inline-block';
+                    } else {
+                        sunIcon.style.display = 'inline-block';
+                        moonIcon.style.display = 'none';
+                    }
+                }
+
+                if (!serverData) return;
+
+                const darkBgFallback = '#1c1c1d';
+                const bgColor = isDark 
+                    ? (serverData.bg_color_dark && serverData.bg_color_dark.trim() !== "" ? serverData.bg_color_dark : darkBgFallback)
+                    : serverData.bg_color;
+
+                const textColor = isDark 
+                    ? (serverData.text_color_dark && serverData.text_color_dark.trim() !== "" ? serverData.text_color_dark : '#ffffff')
+                    : (serverData.text_color && serverData.text_color.trim() !== "" ? serverData.text_color : '#333333');
+
+                const iconColor = isDark
+                    ? (serverData.icon_color_dark && serverData.icon_color_dark.trim() !== "" ? serverData.icon_color_dark : textColor)
+                    : (serverData.icon_color && serverData.icon_color.trim() !== "" ? serverData.icon_color : textColor);
+
+                if (bgColor) {
+                    document.documentElement.style.setProperty('--app-bg-color', bgColor);
+                    document.body.style.setProperty('--app-bg-color', bgColor);
+                    document.body.style.backgroundColor = bgColor;
+                }
+                if (textColor) {
+                    document.documentElement.style.setProperty('--main-text-color', textColor);
+                    document.documentElement.style.setProperty('--tg-theme-text-color', textColor);
+                    document.documentElement.style.setProperty('--header-color', textColor);
+                    document.body.style.setProperty('--main-text-color', textColor);
+                    document.body.style.setProperty('--tg-theme-text-color', textColor);
+                    document.body.style.setProperty('--header-color', textColor);
+                    document.body.style.color = textColor;
+                }
+                if (iconColor) {
+                    document.documentElement.style.setProperty('--icon-color', iconColor);
+                    document.body.style.setProperty('--icon-color', iconColor);
+                }
+            } catch (e) {
+                console.error("applyTheme error:", e);
+            }
+        }
+
+        tg.onEvent('themeChanged', applyTheme);
+        if (window.matchMedia) {
+            window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const themeBtn = document.getElementById('theme-toggle-btn');
+            if (themeBtn) {
+                themeBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    toggleThemeManual();
+                });
+            }
+        });
+        
+        async function loadGoods() {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+            try {
+                let userId = urlParams.get('tg_id') || (tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : '');
+                const apiUrl = `/api/webapp/data?tg_id=${userId}&mode=${currentAction}&type=${currentType}&v=${Date.now()}`;
+                
+                const response = await fetch(apiUrl, { signal: controller.signal });
+                clearTimeout(timeoutId);
+                serverData = await response.json();
+                
+                applyTheme();
+                
+                if (serverData.confirm_btn_color) {
+                    document.getElementById('send-btn').style.backgroundColor = serverData.confirm_btn_color;
+                }
+
+                if (serverData.texts && serverData.texts.header) {
+                    document.getElementById('app-header').innerText = serverData.texts.header;
+                }
+                if (serverData.texts && serverData.texts.subheader) {
+                    document.getElementById('app-subheader').innerText = serverData.texts.subheader;
+                }
+                if (serverData.texts && serverData.texts.confirm_btn) {
+                    document.getElementById('send-btn').innerText = serverData.texts.confirm_btn;
+                }
+                if (serverData.texts && serverData.texts.footer) {
+                    document.getElementById('app-footer').innerText = serverData.texts.footer;
+                }
+
+                if (serverData.texts && serverData.texts.help) {
+                    const helpEl = document.getElementById('help-text');
+                    document.getElementById('help-container').style.display = 'block';
+                    helpEl.innerHTML = serverData.texts.help;
+                }
+
+                renderGoods(serverData.goods || [], serverData.saved_selection || {});
+
+            } catch (e) {
+                console.error(e);
+                document.getElementById('goods-list').innerHTML = `
+                    <div class="error-container">
+                        <p>Не удалось загрузить данные приложения.</p>
+                        <button class="retry-btn" onclick="location.reload()">ПОВТОРИТЬ</button>
+                    </div>
+                `;
+            }
+        }
+
+        function renderGoods(items, saved) {
+            const container = document.getElementById('goods-list');
+            container.innerHTML = '';
+            
+            items.forEach(item => {
+                let initialQty = saved[item.Title] || 0;
+                if (initialQty > 0) order[item.ID] = initialQty;
+
+                const div = document.createElement('div');
+                div.className = 'item';
+                div.innerHTML = `
+                    <span>${item.Title}${item.Unit ? ` (${item.Unit})` : ''}</span>
+                    <div class="controls">
+                        <button style="background-color: ${serverData.btn_color || ''}" onclick="change(${item.ID}, -1)">-</button>
+                        <input type="number" id="qty-${item.ID}" value="${initialQty}" oninput="updateManual(${item.ID}, this.value)">
+                        <button style="background-color: ${serverData.btn_color || ''}" onclick="change(${item.ID}, 1)">+</button>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+
+            const hasItems = Object.keys(order).length > 0;
+            document.getElementById('send-btn').style.display = (hasItems || currentAction === 'update') ? 'block' : 'none';
+        }
+
+        function change(id, delta) {
+            let input = document.getElementById(`qty-${id}`);
+            let val = (parseInt(input.value) || 0) + delta;
+            if (val < 0) val = 0;
+            if (val > 999) val = 999; 
+            input.value = val;
+            updateManual(id, val);
+        }
+
+        function updateManual(id, value) {
+            let input = document.getElementById(`qty-${id}`);
+            let cleanValue = value.toString().replace(/[^0-9]/g, '');
+            let val = parseInt(cleanValue) || 0;
+            if (val > 999) val = 999;
+            input.value = val;
+
+            if (val > 0) order[id] = val;
+            else delete order[id];
+
+            const hasItems = Object.keys(order).length > 0;
+            document.getElementById('send-btn').style.display = (hasItems || currentAction === 'update') ? 'block' : 'none';
+        }
+
+        function toggleHelp() {
+            const helpBlock = document.getElementById('help-text');
+            helpBlock.classList.toggle('open');
+        }
+
+        async function sendOrder() {
+            const btn = document.getElementById('send-btn');
+            if (!navigator.onLine) {
+                if (tg.showAlert) tg.showAlert("Нет подключения к интернету.");
+                else alert("Нет подключения к интернету.");
+                return;
+            }
+
+            btn.innerText = "...";
+            try {
+                tg.sendData(JSON.stringify({
+                    items: order,
+                    action: currentAction,
+                    type: currentType
+                }));
+                tg.close();
+            } catch (e) {
+                if (tg.showAlert) {
+                    tg.showAlert("Ошибка отправки: " + e.message);
+                } else {
+                    alert("Ошибка отправки: " + e.message);
+                }
+                btn.innerText = serverData && serverData.texts ? serverData.texts.confirm_btn : "ПОДТВЕРДИТЬ";
+            }
+        }
+
+        loadGoods();
+    </script>
+</body>
+</html>
